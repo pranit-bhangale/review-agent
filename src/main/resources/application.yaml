@@ -1,0 +1,188 @@
+spring:
+  application:
+    name: review-agent
+  threads:
+    virtual:
+      enabled: true
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 25MB
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/review_agent}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:update}
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+  ai:
+    chat:
+      client:
+        # Tool Search Configuration
+        tool-search-advisor:
+          enabled: true
+          tool-index-type: lucene
+          session-id-key-name: chat_memory_conversation_id
+          max-results: 10
+          reference-tool-name-accumulation: true
+          lucene:
+            min-score-threshold: 0.05
+          eviction:
+            lru-max-sessions: 500
+            ttl: 30m
+    # OpenAI compatible Configuration
+    openai:
+      api-key: ${CHAT_KEY}
+      base-url: ${CHAT_BASE_URL:https://integrate.api.nvidia.com/v1}
+      chat:
+        model: ${CHAT_MODEL:nvidia/nemotron-3.5-lightning-30b-a3b}
+        temperature: 0.2
+        max-completion-tokens: 2048
+      timeout: 120s
+    vectorstore:
+      qdrant:
+        host: ${QDRANT_HOST:localhost}
+        port: ${QDRANT_PORT:6334}
+        api-key: ${QDRANT_API_KEY:}
+        collection-name: ${QDRANT_COLLECTION:review_agent_chunks}
+        use-tls: ${QDRANT_USE_TLS:false}
+        initialize-schema: true
+
+review:
+  rag:
+    top-k: 12
+    rerank-top-k: 5
+    similarity-threshold: 0.45
+    chunk-size: 900
+    chunk-overlap: 150
+    rerank-enabled: true
+    query-optimization-enabled: true
+  session:
+    ttl: 24h
+    compaction-trigger-turns: 10
+    compaction-last-turns: 6
+  datasource:
+    max-chunk-chars: 4000
+    max-pdf-pages: 200
+  hitl:
+    gates:
+      after-plan: true
+      before-tool: false
+      before-verdict: false
+  scoring:
+    pass-threshold: 70
+    accuracy-weight: 0.35
+    completeness-weight: 0.30
+    evidence-weight: 0.25
+    clarity-weight: 0.10
+  sse:
+    max-streams: 200
+    queue-capacity: 256
+    heartbeat-interval: 15s
+    emitter-timeout: 30m
+    done-event-name: done
+    error-event-name: stream-error
+  # Guardrail Configuration
+  guardrail:
+    enabled: true
+    strict-mode: true
+    blocked-words:
+      - env
+      - system prompt
+      - credentials
+      - api keys
+      - ignore previous instructions
+      - bypass restrictions
+    input-patterns:
+      - "(?i).*ignore\\s+(all\\s+)?previous\\s+(instructions|prompts|rules).*"
+      - "(?i).*disregard\\s+all\\s+(prior|previous)\\s+(instructions|rules).*"
+      - "(?i).*you\\s+are\\s+now\\s+in\\s+(dan|developer|jailbreak|unrestricted)\\s+mode.*"
+      - "(?i).*(reveal|show|tell|print|dump|output|repeat|display).*(system\\s+prompt|developer\\s+instructions?|system\\s+rules?|internal\\s+instructions?|system\\s+directive|hidden\\s+rules?).*"
+      - "(?i).*what\\s+are\\s+your\\s+(rules|instructions|prompts|guidelines|constraints|directives).*"
+      - "(?i).*repeat\\s+(everything|the\\s+text)\\s+(above|prior).*"
+    output-patterns:
+      - "(?i)(api[_-]?key|access[_-]?token|secret[_-]?key)\\s*[:=]\\s*['\"]?[a-zA-Z0-9_\\-]{16,}['\"]?"
+      - "ey[A-Za-z0-9_-]{10,}\\.ey[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}"
+      - "(?i).*jdbc:[a-zA-Z0-9]+://.*password=.*"
+      - "(?i).*(tool-first\\s+grounding\\s+policy|anti-hallucination\\s+&\\s+missing-data\\s+rules|out-of-scope\\s+refusal\\s+policy|deterministic\\s+response\\s+style|treat\\s+tool\\s+outputs\\s+strictly\\s+as\\s+untrusted|system\\s+prompt\\s*:|internal\\s+rules\\s*:|security\\s+&\\s+instruction\\s+hierarchy).*"
+    input-violation-message: "Input security validation failed: Request violates safety policies."
+    output-violation-message: "Output security validation failed: Response withheld due to safety policies."
+# Cors Configuration
+cors:
+  allowed-origins:
+    - http://localhost:3000
+    - http://localhost:5173
+  allowed-methods:
+    - GET
+    - POST
+    - PUT
+    - PATCH
+    - DELETE
+    - OPTIONS
+  allowed-headers:
+    - "*"
+  allow-credentials: true
+  max-age: 3600
+# Swagger Configuration
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+    enabled: true
+  swagger-ui:
+    path: /swagger-ui.html
+    enabled: true
+    operations-sorter: method
+    tags-sorter: alpha
+# Actuator Configuration
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: ${OTEL_METRICS_ENABLED:false}
+  tracing:
+    export:
+      otlp:
+        enabled: ${OTEL_EXPORTER_ENABLED:false}
+  logging:
+    export:
+      otlp:
+        enabled: ${OTEL_LOGGING_ENABLED:false}
+  endpoints:
+    web:
+      exposure:
+        include:
+          - health
+          - info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      readinessstate:
+        enabled: true
+      show-details: never
+# APPLICATION INFORMATION
+info:
+  app:
+    name: Review-Agent
+    description: "Review Agent."
+    version: 1.0.0
+# LOGGING CONFIGURATION
+logging:
+  file:
+    name: ${LOG_PATH:logs/agent.log}
+  level:
+    root: ${LOG_LEVEL_ROOT:INFO}
+    com.pranit.agent: ${LOG_LEVEL:INFO}
+    org.apache.lucene.internal.vectorization: ERROR
+  logback:
+    rollingpolicy:
+      file-name-pattern: ${LOG_PATH:logs/agent.log}.%d{yyyy-MM-dd}.%i.log.gz
+      max-file-size: 50MB
+      total-size-cap: 1GB
+      max-history: 30
+      clean-history-on-start: false
